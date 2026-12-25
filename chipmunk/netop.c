@@ -339,7 +339,7 @@ set_timeouts( int rsock, int ssock,
             return ERR_INTERNAL;
         }
         TRACE( (void)tmfprintf (g_flog, "socket %d: RCV timeout set to %ld sec, %ld usec\n",
-                rsock, rtv.tv_sec, rtv.tv_usec) );
+                rsock, (long)rtv.tv_sec, (long)rtv.tv_usec) );
     }
 
     if( ssock ) {
@@ -351,7 +351,7 @@ set_timeouts( int rsock, int ssock,
             return ERR_INTERNAL;
         }
         TRACE( (void)tmfprintf (g_flog, "socket %d: SEND timeout set to %ld sec, %ld usec\n",
-                rsock, rtv.tv_sec, rtv.tv_usec) );
+                ssock, (long)stv.tv_sec, (long)stv.tv_usec) );
     }
 
     return rc;
