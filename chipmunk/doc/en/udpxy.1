@@ -181,6 +181,10 @@ do not sync \fIinbound\fP (UDP) socket's buffer size (with the value set by \fI\
 .B UDPXY_DSOCKBUF_NOSYNC
 do not sync \fIoutbound\fP (TCP) socket's buffer size (with the value set by \fI\-B\fP), default=\fI1\fP (\fIsync\fP);
 .TP 8
+.B UDPXY_KEEP_IP_MULTICAST_ALL
+On Linux, set to 1 to leave IP_MULTICAST_ALL untouched on multicast sockets.
+By default, udpxy sets it to 0 before binding the socket.
+.TP 8
 .B UDPXY_TCP_NODELAY
 disable \fINagle algorithm\fP on the newly accepted socket (faster channel switching), default=\fI1\fP;
 .TP 8

@@ -165,6 +165,7 @@ UDPXY_SRV_RLWMARK       - low watermaek on the receiving (m-cast) socket, defaul
 UDPXY_SSOCKBUF_NOSYNC   - do not sync inbound (UDP) socket's buffer size (with value set by -B), default=1 (sync);
 UDPXY_DSOCKBUF_NOSYNC   - do not sync outbound (TCP) socket's buffer size (with value set by -B), default=1 (sync);
 
+UDPXY_KEEP_IP_MULTICAST_ALL - Linux only: set to 1 to leave IP_MULTICAST_ALL untouched on multicast sockets. By default udpxy sets it to 0 before bind.
 UDPXY_TCP_NODELAY       - disable Nagle algorithm on the newly accepted socket (faster channel switching), default=1;
 
 UDPXY_HTTP200_FTR_FILE - append contents of the given file to the HTTP 200 response, default=none;

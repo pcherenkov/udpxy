@@ -212,7 +212,7 @@ setup_mcast_listener( struct sockaddr_in*   s_address,
         }
 
 #if defined(__linux__) && defined(IP_MULTICAST_ALL)
-        {
+        if( !get_flagval( "UDPXY_KEEP_IP_MULTICAST_ALL", 0 ) ) {
             int mc_all = 0;
 
             /* Do not queue another socket's subscriptions before our join. */

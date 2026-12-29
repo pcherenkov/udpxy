@@ -3,7 +3,9 @@
  * cc -D_DEFAULT_SOURCE -std=c99 -Wall -Wextra -Ichipmunk \
  *   chipmunk/test/test_mcast_sources.c chipmunk/netop.c chipmunk/util.c \
  *   chipmunk/extrn.c -o /tmp/test_mcast_sources
- * Run in an isolated network namespace:
+ * Check the socket option on loopback without privileges:
+ * /tmp/test_mcast_sources --socket-options
+ * Run the packet test in an isolated network namespace:
  * sudo unshare -n sh chipmunk/test/run_mcast_sources.sh /tmp/test_mcast_sources
  */
 
@@ -11,6 +13,7 @@
 #include <errno.h>
 #include <poll.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
 #include <sys/time.h>
@@ -148,6 +151,59 @@ collect( struct pollfd* readers, int* received, int timeout )
     return 0;
 }
 
+#ifdef IP_MULTICAST_ALL
+static int
+check_socket_options( void )
+{
+    const char* name = "UDPXY_KEEP_IP_MULTICAST_ALL";
+    const char* values[] = { NULL, "1", "0" };
+    struct sockaddr_in source, group;
+#ifdef UDPXY_MCAST_IFINDEX
+    struct mcast_iface interface = { 0 };
+    interface.addr.s_addr = htonl(INADDR_LOOPBACK);
+#else
+    struct in_addr interface = { htonl(INADDR_LOOPBACK) };
+#endif
+    int fd, initial, actual;
+    size_t i;
+    socklen_t len = sizeof(initial);
+
+    fd = socket( AF_INET, SOCK_DGRAM, 0 );
+    if( fd < 0 ) { perror("socket"); return 1; }
+    if( getsockopt(fd, IPPROTO_IP, IP_MULTICAST_ALL, &initial, &len) ) {
+        perror("IP_MULTICAST_ALL");
+        close(fd);
+        return 1;
+    }
+    close(fd);
+    address( &source, "0.0.0.0", 0 );
+    address( &group, "239.255.123.45", 0 );
+    for( i = 0; i < sizeof(values)/sizeof(values[0]); ++i ) {
+        int expected = i == 1 ? initial : 0;
+        if( values[i] ? setenv(name, values[i], 1) : unsetenv(name) ) {
+            perror(name);
+            return 1;
+        }
+        if( setup_mcast_listener(&source, &group, &interface, &fd, 0) )
+            return 1;
+        len = sizeof(actual);
+        if( getsockopt(fd, IPPROTO_IP, IP_MULTICAST_ALL, &actual, &len) ) {
+            perror("IP_MULTICAST_ALL");
+            close(fd);
+            return 1;
+        }
+        close_mcast_listener( fd, &interface, &source.sin_addr );
+        if( actual != expected ) {
+            fprintf(stderr, "%s=%s: expected %d, got %d\n", name,
+                    values[i] ? values[i] : "unset", expected, actual);
+            return 1;
+        }
+    }
+    puts("IP_MULTICAST_ALL: default, opt-out and explicit zero passed");
+    return 0;
+}
+#endif
+
 int
 main( int argc, char** argv )
 {
@@ -162,10 +218,13 @@ main( int argc, char** argv )
     int received[READERS] = { 0, 0, 0 };
     int control = -1, failed = 0, i, packet, phase;
 
+    g_flog = stderr;
+#ifdef IP_MULTICAST_ALL
+    if( argc == 2 && !strcmp(argv[1], "--socket-options") ) return check_socket_options();
+#endif
     if( argc == 2 && !strcmp( argv[1], "--sender" ) ) return sender_main();
     if( argc != 1 ) return 2;
 
-    g_flog = stderr;
     memset( source, 0, sizeof(source) );
     memset( readers, 0, sizeof(readers) );
     for( i = 0; i < READERS; ++i ) readers[i].fd = -1;
