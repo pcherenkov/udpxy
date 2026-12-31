@@ -199,6 +199,24 @@ allow only \fIN\fP milliseconds of reading data when blocked on a \fIwrite(2)\fP
 .B UDPXY_CONTENT_TYPE
 specify custom \fBContent\-Type\fP in \fIHTTP\fP responses.
 
+.SH SYSTEMD SERVICE
+On Linux systems with systemd,
+.B make install-systemd IFACE=eth0
+in the source directory installs a service that runs udpxy sandboxed and
+without root privileges. Start it with:
+.PP
+.RS
+systemctl daemon\-reload
+.br
+systemctl enable \-\-now udpxy
+.RE
+.PP
+The service and its settings are described in the README file of the source
+distribution.
+.PP
+udpxy has no authentication and no encryption. Do not expose its port to the
+Internet.
+
 .SH AUTHORS
 Pavel V. Cherenkov and all the good people who submitted patches or otherwise contributed to the project.
 
