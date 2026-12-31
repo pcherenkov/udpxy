@@ -83,6 +83,20 @@ UDPXREC_MANPAGE_EN := doc/en/$(UDPXREC_MAN1)
 
 MANPAGE_DIR := $(DESTDIR)/usr/share/man/man1
 
+# settings for the 'install-systemd' target (see README)
+SYSTEMD_DIR  := systemd
+UNITFILE     := udpxy.service
+UNITDIR      := /etc/systemd/system
+IFACE        :=
+MCAST_IFACE  := $(IFACE)
+PORT         := 4022
+CLIENTS      := 3
+ALLOW        :=
+
+ifneq (,$(strip $(ALLOW)))
+IPFILTER := IPAddressDeny=any\nIPAddressAllow=$(strip $(ALLOW))
+endif
+
 DOCDIR := doc
 DOCFILES := *.txt $(DOCDIR)
 
@@ -166,7 +180,7 @@ incbuild:
 	@$(MAKE) touch
 
 DISTRO_DIR := udpxy-$(VERSION).$(BUILDNO)-$(PATCHNO)
-DISTRO_FILES := $(SRC) $(SLOOP_FILES) *.h Makefile $(DOCFILES) $(BUILDFILE) $(BTYPEFILE) \
+DISTRO_FILES := $(SRC) $(SLOOP_FILES) *.h Makefile $(DOCFILES) $(SYSTEMD_DIR) $(BUILDFILE) $(BTYPEFILE) \
 	$(VERSIONFILE) $(CHANGEFILE) $(READMEFILE) $(PATCHFILE)
 
 distro: dist
@@ -182,11 +196,13 @@ dist:
 
 install: $(EXEC)
 	@mkdir -p -m 755 $(INSTALLROOT)/bin
+	@rm -f $(INSTALLROOT)/bin/$(EXEC)
 	@cp $(EXEC) $(INSTALLROOT)/bin
 	@ls -l $(INSTALLROOT)/bin/$(EXEC)
 	@mkdir -p -m 755 $(MANPAGE_DIR)
 	@$(GZIP) -c $(UDPXY_MANPAGE_EN) > $(MANPAGE_DIR)/$(UDPXY_MAN1).gz
 ifneq (yes, $(NO_UDPXREC))
+	@rm -f $(INSTALLROOT)/bin/$(UDPXREC)
 	@cp $(UDPXREC) $(INSTALLROOT)/bin/$(UDPXREC)
 	@ls -l $(INSTALLROOT)/bin/$(UDPXREC)
 	@$(GZIP) -c $(UDPXREC_MANPAGE_EN) > $(MANPAGE_DIR)/$(UDPXREC_MAN1).gz
@@ -202,6 +218,38 @@ uninstall:
 	@rm -f $(INSTALLROOT)/bin/$(EXEC) $(INSTALLROOT)/bin/$(UDPXREC)
 	@rm -f $(MANPAGE_DIR)/$(UDPXY_MAN1).gz $(MANPAGE_DIR)/$(UDPXREC_MAN1).gz
 	@echo "udpxy successfully uninstalled"
+
+.PHONY: install-systemd uninstall-systemd
+install-systemd:
+ifeq (,$(strip $(IFACE)))
+	@echo "Please specify the network interface: make install-systemd IFACE=eth0" >&2
+	@exit 1
+else
+	@mkdir -p -m 755 $(DESTDIR)$(UNITDIR)
+	@sed -e 's|@BINDIR@|$(PREFIX)/bin|' \
+		-e 's|@IFACE@|$(IFACE)|' \
+		-e 's|@MCAST_IFACE@|$(MCAST_IFACE)|' \
+		-e 's|@PORT@|$(PORT)|' \
+		-e 's|@CLIENTS@|$(CLIENTS)|' \
+		-e '$(if $(IPFILTER),s|@IPFILTER@|$(IPFILTER)|,/@IPFILTER@/d)' \
+		$(SYSTEMD_DIR)/$(UNITFILE).in > $(DESTDIR)$(UNITDIR)/$(UNITFILE).new
+	@if [ -f $(DESTDIR)$(UNITDIR)/$(UNITFILE) ] && \
+		! cmp -s $(DESTDIR)$(UNITDIR)/$(UNITFILE) $(DESTDIR)$(UNITDIR)/$(UNITFILE).new; then \
+		cp -p $(DESTDIR)$(UNITDIR)/$(UNITFILE) $(DESTDIR)$(UNITDIR)/$(UNITFILE).bak; \
+		echo "Existing $(UNITFILE) saved as $(UNITFILE).bak"; \
+	fi
+	@chmod 644 $(DESTDIR)$(UNITDIR)/$(UNITFILE).new
+	@mv -f $(DESTDIR)$(UNITDIR)/$(UNITFILE).new $(DESTDIR)$(UNITDIR)/$(UNITFILE)
+	@ls -l $(DESTDIR)$(UNITDIR)/$(UNITFILE)
+	@echo "To start udpxy now and at boot, run:"
+	@echo "    systemctl daemon-reload"
+	@echo "    systemctl enable udpxy"
+	@echo "    systemctl restart udpxy"
+endif
+
+uninstall-systemd:
+	@rm -f $(DESTDIR)$(UNITDIR)/$(UNITFILE)
+	@echo "$(UNITFILE) removed"
 
 ifneq ($(MAKECMDGOALS), clean)
 -include $(DEPFILE)

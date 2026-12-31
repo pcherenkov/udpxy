@@ -60,6 +60,10 @@ Once the make has succeeded, the udpxy executable file could be
 copied to a location of one's choice and run from there - no additional
 installation steps are required.
 
+Alternatively, 'make install' copies udpxy, udpxrec and the manual pages to
+/usr/local/bin and /usr/share/man (use PREFIX to change /usr/local), and
+'make uninstall' removes them.
+
 udpxy can be started with a number of configuration parameters,
 such as listening address/port, multicast interface name, etc.
 A brief usage summary is provided when udpxy is invoked from command line
@@ -129,6 +133,126 @@ to MPEG-PS; vlc knows how to do such transcoding, here is a command-line example
 vlc input-ts.mpg --sout="#std{access=file,mux=ps,dst=out-ps.mpg}"
 
 The resulting PS file can be played back by most media players.
+
+Running udpxy as a systemd service
+--------------
+
+udpxy has no authentication and no encryption. Never expose its port to the
+Internet; use a VPN for remote access.
+
+On Linux systems with systemd, udpxy can run as a sandboxed service without
+root privileges. Replace eth0 with your network interface (see 'ip -4 -br addr'):
+
+        make
+        sudo make install
+        sudo make install-systemd IFACE=eth0
+        sudo systemctl daemon-reload
+        sudo systemctl enable --now udpxy
+
+If udpxy is already started by an init script, stop and remove that script
+first, otherwise the port is in use.
+
+'make install-systemd' creates /etc/systemd/system/udpxy.service. If a different
+file with that name exists, it is saved as udpxy.service.bak. The service is
+neither enabled nor started. These variables can be set on the command line:
+
+    IFACE       - interface or address to accept clients on (-a), required;
+    MCAST_IFACE - interface or address that receives the multicast (-m),
+                  default=IFACE;
+    PORT        - HTTP port (-p), 1024 or higher, default=4022;
+    CLIENTS     - maximum number of clients (-c), default=3;
+    ALLOW       - networks udpxy may communicate with, separated by spaces,
+                  default=none (no filter);
+    PREFIX      - same value as for 'make install', default=/usr/local;
+
+Examples:
+    Allow all clients in the local network and all multicast senders in the
+    private range 172.16.0.0 - 172.31.255.255. Use this if the channels come
+    from many different senders:
+        sudo make install-systemd IFACE=eth0 CLIENTS=5 \
+            ALLOW="192.168.0.0/24 172.16.0.0/12"
+
+    Allow all clients in the local network, but only one multicast sender.
+    Channels from any other sender will not work:
+        sudo make install-systemd IFACE=eth0 CLIENTS=5 \
+            ALLOW="192.168.0.0/24 172.16.4.18"
+
+    Allow only one client and one multicast sender. This is the strictest
+    setting; the client needs a fixed IP address:
+        sudo make install-systemd IFACE=eth0 CLIENTS=5 \
+            ALLOW="192.168.0.101 172.16.4.18"
+
+    In all examples, udpxy listens on eth0 and serves up to 5 streams at the
+    same time. An address without a prefix length (such as /24) means a single
+    host.
+
+udpxy reads the address of the interface only at startup. If the host uses DHCP,
+reserve a fixed address for it in the router.
+
+With ALLOW, systemd blocks all IP traffic of the udpxy service except for the
+listed networks; other services are not affected. The list must contain the
+network of the clients and the network of the multicast senders (their source
+addresses, not the multicast groups). To find the senders, play a channel and run:
+
+        sudo tcpdump -ni eth0 -c 5 'udp and net 224.0.0.0/4 and not port 5353'
+
+The address to the left of '>' is the sender. Channels may come from different
+senders, so test several of them.
+
+Not every kernel supports this filter. To check, run both commands with an
+address that answers to ping; the first must work, the second must fail:
+
+        ping -c 1 192.168.0.1
+        sudo systemd-run --wait --pipe -p IPAddressDeny=any ping -c 1 192.168.0.1
+
+Settings in udpxy.service:
+
+[Unit]
+    Description, Documentation  - shown by 'systemctl status';
+    Wants=network-online.target - request that the system waits for the network;
+    After=network-online.target - start udpxy only after that, important with DHCP;
+
+[Service]
+    ExecStart                   - start command; -T keeps udpxy in the foreground, so
+                                  that systemd can supervise it;
+    Restart=on-failure          - restart udpxy after a crash or an error;
+    RestartSec=5                - wait 5 seconds before a restart;
+    DynamicUser=yes             - run as a temporary user instead of root;
+    NoNewPrivileges=yes         - the process cannot gain more privileges;
+    CapabilityBoundingSet=      - empty on purpose: remove all special privileges of
+                                  root; ports below 1024 are not possible;
+    ProtectSystem=strict        - read-only file system, except for a few special
+                                  paths; a log file (-l) needs an exception, such as
+                                  LogsDirectory=udpxy;
+    ProtectHome=yes             - no access to /home, /root and /run/user;
+    PrivateTmp=yes              - separate /tmp;
+    PrivateDevices=yes          - no access to physical devices;
+    RestrictAddressFamilies=AF_INET AF_UNIX
+                                - allow only IPv4 and local sockets (for syslog);
+    IPAddressDeny=any           - only with ALLOW: block all other addresses;
+    IPAddressAllow=...          - only with ALLOW: the allowed networks;
+    MemoryMax=128M              - memory limit for all udpxy processes; raise it for
+                                  many clients or a large -B; no effect if 'memory' is
+                                  missing in /sys/fs/cgroup/cgroup.controllers;
+
+[Install]
+    WantedBy=multi-user.target  - start udpxy at boot once the service is enabled;
+
+To check the service:
+        systemctl status udpxy
+        ps -o user,args -C udpxy             (must not be root)
+        sudo ss -ltnp | grep 4022            (address of the interface, not 0.0.0.0)
+        sudo journalctl -u udpxy -n 50
+
+After changing the service file:
+        sudo systemctl daemon-reload
+        sudo systemctl restart udpxy
+
+To remove the service and udpxy:
+        sudo systemctl disable --now udpxy
+        sudo make uninstall-systemd
+        sudo make uninstall
+        sudo systemctl daemon-reload
 
 Portability
 --------------
